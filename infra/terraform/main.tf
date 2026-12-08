@@ -46,6 +46,36 @@ resource "google_secret_manager_secret_version" "origin_key" {
   secret_data = tls_private_key.origin.private_key_pem
 }
 
+# Certificate for the extra static sites (cloudflare.tf)
+resource "google_secret_manager_secret" "sites" {
+  for_each  = length(var.static_sites) > 0 ? toset(["cert", "key"]) : toset([])
+  secret_id = "${var.name_prefix}-sites-${each.key}"
+  labels    = local.labels
+  replication {
+    auto {}
+  }
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_secret_manager_secret_version" "sites_cert" {
+  count       = length(var.static_sites) > 0 ? 1 : 0
+  secret      = google_secret_manager_secret.sites["cert"].id
+  secret_data = cloudflare_origin_ca_certificate.sites[0].certificate
+}
+
+resource "google_secret_manager_secret_version" "sites_key" {
+  count       = length(var.static_sites) > 0 ? 1 : 0
+  secret      = google_secret_manager_secret.sites["key"].id
+  secret_data = tls_private_key.sites[0].private_key_pem
+}
+
+resource "google_secret_manager_secret_iam_member" "vm_read_sites" {
+  for_each  = google_secret_manager_secret.sites
+  secret_id = each.value.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.vm.email}"
+}
+
 resource "google_secret_manager_secret_iam_member" "vm_read" {
   for_each  = google_secret_manager_secret.origin
   secret_id = each.value.id
@@ -180,6 +210,9 @@ resource "google_compute_instance" "vm" {
       deploy_public_key = trimspace(var.deploy_public_key)
       cert_secret       = google_secret_manager_secret.origin["cert"].secret_id
       key_secret        = google_secret_manager_secret.origin["key"].secret_id
+      static_sites      = var.static_sites
+      sites_cert_secret = length(var.static_sites) > 0 ? google_secret_manager_secret.sites["cert"].secret_id : ""
+      sites_key_secret  = length(var.static_sites) > 0 ? google_secret_manager_secret.sites["key"].secret_id : ""
     })
   }
 
@@ -187,5 +220,8 @@ resource "google_compute_instance" "vm" {
     google_secret_manager_secret_version.origin_cert,
     google_secret_manager_secret_version.origin_key,
     google_secret_manager_secret_iam_member.vm_read,
+    google_secret_manager_secret_version.sites_cert,
+    google_secret_manager_secret_version.sites_key,
+    google_secret_manager_secret_iam_member.vm_read_sites,
   ]
 }
