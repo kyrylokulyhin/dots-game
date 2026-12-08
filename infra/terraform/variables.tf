@@ -77,14 +77,3 @@ variable "snapshot_retention_days" {
   type        = number
   default     = 7
 }
-
-variable "static_sites" {
-  description = "Extra static sites served by nginx on the same VM: short name => hostname in the same Cloudflare zone, e.g. { mistechko = \"mistechko.example.com\" }. Each gets a DNS record, its own origin certificate and a deploy command `sudo site-deploy <name> <archive> <sha>`."
-  type        = map(string)
-  default     = {}
-
-  validation {
-    condition     = alltrue([for n in keys(var.static_sites) : can(regex("^[a-z][a-z0-9-]{1,30}$", n))])
-    error_message = "Site names must be lowercase letters, digits and dashes."
-  }
-}

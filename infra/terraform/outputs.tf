@@ -17,7 +17,3 @@ output "app_path" {
 output "ssh" {
   value = "gcloud compute ssh ${google_compute_instance.vm.name} --zone ${var.zone} --project ${var.project_id} --tunnel-through-iap"
 }
-
-output "site_urls" {
-  value = { for name, host in var.static_sites : name => "https://${host}" }
-}
