@@ -91,7 +91,7 @@ jobs:
           exit 1
 
       - name: Create release archive
-        run: tar -czf /tmp/dots-release.tgz server.js db.js package.json package-lock.json public
+        run: tar -czf /tmp/dots-release.tgz server.js db.js mistechko.js package.json package-lock.json public
 
       - name: Upload release archive
         run: scp -i ~/.ssh/id_deploy /tmp/dots-release.tgz "${VM_USER}@${VM_HOST}:/tmp/dots-release.tgz"
