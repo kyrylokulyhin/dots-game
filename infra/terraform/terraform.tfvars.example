@@ -8,3 +8,6 @@ zone               = "us-central1-a"
 app_domain         = "dots.example.com"
 cloudflare_zone_id = "0123456789abcdef0123456789abcdef"
 deploy_public_key  = "ssh-ed25519 AAAA... dots-deploy"
+
+# Optional: extra static sites on the same VM (e.g. a Godot web game)
+# static_sites = { mistechko = "mistechko.example.com" }

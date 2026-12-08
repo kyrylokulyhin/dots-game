@@ -106,3 +106,24 @@ terraform -chdir=infra/terraform apply
 - **kmhome's country allowlist:** kmhome's Cloudflare rule only applies to kmhome's own hostname, so the game is reachable from anywhere.
 - **Restarts end online games:** online rooms live in memory, so a deploy ends games in progress. Accounts and history are kept.
 - **Secrets:** `infra/keys/`, `backend.hcl`, `terraform.auto.tfvars.json` and any local state hold secrets. They are git-ignored.
+
+## Extra static sites on the same VM
+
+The VM can also serve static sites, each on its own subdomain. One example is the Godot web build of «Затишне містечко»:
+
+```json
+// terraform.auto.tfvars.json
+"static_sites": { "mistechko": "mistechko.your-domain.com" }
+```
+
+For each site, `terraform apply` creates a proxied DNS record. All the extra sites share one separate Origin CA certificate, so the dots certificate is never replaced. The startup script adds:
+- an nginx `server` block per site, serving `/var/www/sites/<name>/current`
+- `sudo site-deploy <name> /tmp/<file>.tgz <sha>`, which the `deploy` user may run; it keeps the last 5 releases
+
+A metadata change does not reboot the VM, so run the startup script once after `apply`:
+
+```bash
+$(terraform -chdir=infra/terraform output -raw ssh) -- sudo google_metadata_script_runner startup
+```
+
+The site's own repository deploys with the same `deploy` key and the same `VM_HOST`/`VM_USER`.
