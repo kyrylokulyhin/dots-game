@@ -1,5 +1,6 @@
 // Integration test: starts the server on a spare port with a temporary database.
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -128,6 +129,81 @@ try {
     await new Promise((r) => setTimeout(r, 100));
     assert.equal((await api('GET', '/online')).body.waiting, 0);
     a.ws.close();
+  });
+
+  // ---------------------------------------------------------------- «Затишне містечко» cloud saves
+
+  const raw = (method, p, body, headers = {}) =>
+    new Promise((resolve, reject) => {
+      const data = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
+      const r = http.request(
+        { host: 'localhost', port: PORT, path: p, method, headers: { 'Content-Type': 'application/json', ...headers } },
+        (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => {
+            const t = Buffer.concat(chunks).toString('utf8');
+            let json = null;
+            try {
+              json = t ? JSON.parse(t) : null;
+            } catch {}
+            resolve({ status: res.statusCode, headers: res.headers, body: json });
+          });
+        }
+      );
+      r.on('error', reject);
+      if (data !== undefined) r.write(data);
+      r.end();
+    });
+
+  const bundle = {
+    v: 1,
+    name: 'Зоряна',
+    look: { hair: 'buns' },
+    house: { coins: 42, day: 3 },
+    walls: { bedroom: 'AAAA', 'bedroom.meta': '{}', '../evil': 'x' },
+  };
+
+  await test('mistechko: create, load and update a cloud save by picture code', async () => {
+    const c = await raw('POST', '/api/mistechko/saves', { data: bundle });
+    assert.equal(c.status, 201);
+    assert.match(c.body.code, /^(\d{1,2}-){3}\d{1,2}$/);
+    for (const n of c.body.code.split('-')) assert.ok(Number(n) >= 0 && Number(n) < 16);
+    const g = await raw('GET', `/api/mistechko/saves/${c.body.code}`);
+    assert.equal(g.status, 200);
+    assert.equal(g.body.data.name, 'Зоряна');
+    assert.equal(g.body.data.house.coins, 42);
+    assert.equal(g.body.data.walls.bedroom, 'AAAA');
+    assert.equal(g.body.data.walls['../evil'], undefined, 'bad wall keys dropped');
+    const u = await raw('PUT', `/api/mistechko/saves/${c.body.code}`, { data: { ...bundle, house: { coins: 99 } } });
+    assert.equal(u.status, 200);
+    assert.equal((await raw('GET', `/api/mistechko/saves/${c.body.code}`)).body.data.house.coins, 99);
+  });
+
+  await test('mistechko: unknown codes, bad data and size limit', async () => {
+    assert.equal((await raw('PUT', '/api/mistechko/saves/1-2-3-4', { data: bundle })).status, 404, 'update needs an existing code');
+    assert.equal((await raw('POST', '/api/mistechko/saves', { data: 'nope' })).status, 400);
+    assert.equal((await raw('POST', '/api/mistechko/saves', '{bad')).status, 400);
+    const big = { data: { ...bundle, walls: { bedroom: 'x'.repeat(500 * 1024) } } };
+    assert.equal((await raw('POST', '/api/mistechko/saves', big)).status, 413);
+  });
+
+  await test('mistechko: CORS only for the game subdomain next to this server', async () => {
+    const ok = await raw('OPTIONS', '/api/mistechko/saves', undefined, { Origin: 'https://mistechko.example.com', Host: 'dots.example.com' });
+    assert.equal(ok.status, 204);
+    assert.equal(ok.headers['access-control-allow-origin'], 'https://mistechko.example.com');
+    const bad = await raw('OPTIONS', '/api/mistechko/saves', undefined, { Origin: 'https://evil.com', Host: 'dots.example.com' });
+    assert.equal(bad.headers['access-control-allow-origin'], undefined);
+    const lookalike = await raw('OPTIONS', '/api/mistechko/saves', undefined, { Origin: 'https://mistechko.example.com.evil.io', Host: 'dots.example.com' });
+    assert.equal(lookalike.headers['access-control-allow-origin'], undefined);
+    const dev = await raw('GET', '/api/mistechko/saves/0-0-0-0', undefined, { Origin: 'http://localhost:8000' });
+    assert.equal(dev.headers['access-control-allow-origin'], 'http://localhost:8000');
+  });
+
+  await test('mistechko: guessing codes is rate-limited per IP', async () => {
+    let last;
+    for (let i = 0; i < 20; i++) last = await raw('GET', `/api/mistechko/saves/15-15-15-${i % 16}`);
+    assert.equal(last.status, 429);
   });
 
   console.log(`\n${passed} server tests passed`);

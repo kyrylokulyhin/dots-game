@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Game, TARGETS, MOVE_TIMES } from './public/game.js';
 import * as db from './db.js';
+import * as mistechko from './mistechko.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || undefined; // e.g. 127.0.0.1 behind a reverse proxy
@@ -214,6 +215,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(400).end();
     return;
   }
+  if (p.startsWith('/api/mistechko/')) return void mistechko.handle(req, res, p, clientIp(req));
   if (p.startsWith('/api/')) return api(req, res, p);
   if (p === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok');
